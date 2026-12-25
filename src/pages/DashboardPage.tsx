@@ -67,11 +67,15 @@ export const DashboardPage: React.FC = () => {
     incomeConfig,
   } = useDashboardData(customPeriod);
 
+  // Igual que en MovementsList: siembra los inputs una vez con el período de
+  // corte. `inputFrom` se omite adrede para no reponer el valor por defecto
+  // cada vez que el usuario vacía el campo.
   useEffect(() => {
     if (defaultPeriod.from && !inputFrom) {
       setInputFrom(defaultPeriod.from);
       setInputTo(defaultPeriod.to);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultPeriod.from, defaultPeriod.to]);
 
   const handleApply = () => {

@@ -12,7 +12,12 @@ import { useCategories } from '../../hooks/useCategories';
 import { useDashboardData } from '../../hooks/useDashboardData';
 import { flattenGroups, isAllCategoriesNode, missingCategoryNames } from '../../utils/groups';
 import type { MovementQueryParams } from '../../services/api';
-import type { Movement } from '../../types';
+import type { GroupedByCategory, Movement } from '../../types';
+
+// Referencia estable para el caso "todavía no hay datos": `data?.groups ?? []`
+// crearía un array nuevo en cada render y obligaría a recalcular los `useMemo`
+// que dependen de él aunque nada hubiera cambiado.
+const NO_GROUPS: GroupedByCategory[] = [];
 
 export const MovementsList: React.FC = () => {
   const [showForm, setShowForm] = useState(false);
@@ -26,11 +31,16 @@ export const MovementsList: React.FC = () => {
   const { defaultPeriod, incomeConfig } = useDashboardData();
   const { data: categories } = useCategories();
 
+  // Siembra los inputs con el período de corte una sola vez, cuando la config
+  // llega. `dateFrom` queda fuera de las dependencias a propósito: incluirlo
+  // haría que vaciar el campo lo devolviera al período por defecto en vez de
+  // dejarlo vacío, que es justo lo contrario de lo que el usuario pidió.
   useEffect(() => {
     if (defaultPeriod.from && !dateFrom) {
       setDateFrom(defaultPeriod.from);
       setDateTo(defaultPeriod.to);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultPeriod.from, defaultPeriod.to]);
 
   const isCustomDate = dateFrom !== defaultPeriod.from || dateTo !== defaultPeriod.to;
@@ -53,7 +63,7 @@ export const MovementsList: React.FC = () => {
 
   const { data, isLoading, error, refetch } = useMovements(params);
 
-  const groups = data?.groups ?? [];
+  const groups = data?.groups ?? NO_GROUPS;
   // Sin categorías seleccionadas el API responde un único nodo `all_categories`:
   // se pinta como lista plana, sin cabecera de grupo.
   const isFlat = groups.length === 1 && isAllCategoriesNode(groups[0]);

@@ -7,10 +7,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```bash
 npm run dev        # start dev server (http://localhost:5173)
 npm run build      # type-check + vite build
-npm run lint       # eslint with zero warnings allowed
+npm run lint       # eslint with zero warnings allowed (flat config in eslint.config.js)
 npm run preview    # serve the dist/ build locally
 npx tsc -b         # type-check only, no bundle
 ```
+
+**ESLint 9 uses flat config.** The rules live in `eslint.config.js`; there is no `.eslintrc`, and `--ext` no longer does anything — file selection comes from the `files` patterns in that file. Two deliberate `eslint-disable-next-line` directives sit on the dependency arrays of the bootstrap effects in `MovementsList` and `DashboardPage`, and one on `useAuth` in `AuthContext`; each carries the reason above it. `--report-unused-disable-directives` means a directive that stops being needed becomes an error, so they cannot rot silently.
 
 **Do not use `tsc --noEmit` here.** The root `tsconfig.json` is solution-style (`"files": []` plus references), so that command type-checks nothing and always exits 0. Use `tsc -b`.
 

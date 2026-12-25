@@ -80,6 +80,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
+// El hook de lectura vive junto al provider a propósito: separarlos en dos
+// archivos por complacer a Fast Refresh partiría en dos una pieza que solo
+// tiene sentido completa. El coste es recargar entera la app al editar este
+// archivo, que se toca muy poco.
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = (): AuthContextValue => {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth debe usarse dentro de <AuthProvider>');
