@@ -1,15 +1,23 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../services/api';
+import type { MovementQueryParams } from '../services/api';
 import type { CreateMovementPayload, UpdateMovementPayload } from '../types';
 
-export function useMovements(params?: Record<string, string>) {
+/**
+ * Listado agrupado por categoría.
+ *
+ * `params.category_id` admite un array: sin él el API responde un único nodo
+ * `all_categories`; con uno o varios, un nodo por categoría. El array entra tal
+ * cual en la clave de caché, así que cambiar la selección pide datos nuevos.
+ */
+export function useMovements(params?: MovementQueryParams) {
   return useQuery({
     queryKey: ['movements', params],
     queryFn: () => api.getMovements(params),
   });
 }
 
-export function useExpenses(params?: Record<string, string>) {
+export function useExpenses(params?: MovementQueryParams) {
   return useQuery({
     queryKey: ['expenses', params],
     queryFn: () => api.getExpenses(params),

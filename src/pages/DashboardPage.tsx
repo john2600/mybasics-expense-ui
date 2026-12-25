@@ -6,6 +6,7 @@ import { IncomeExpensesBarChart } from '../components/charts/IncomeExpensesBarCh
 import { useDashboardData } from '../hooks/useDashboardData';
 import { useExpenses, useMovements, useDeleteMovement } from '../hooks/useMovements';
 import { formatCurrency, formatMonthYear } from '../utils/formatters';
+import { flattenGroups } from '../utils/groups';
 import type { GroupedByCategory } from '../types';
 
 const toDateStr = (d: Date) => d.toISOString().slice(0, 10);
@@ -92,17 +93,23 @@ export const DashboardPage: React.FC = () => {
     date_to: activePeriod.to,
   });
 
+  // `/movements/expenses` devuelve la lista plana, sin desglose por categoría:
+  // el agrupado para el chart se arma aquí. Son todos gastos, así que `incomes`
+  // queda en cero y el balance es el gasto en negativo.
   const groupedExpenses = useMemo<GroupedByCategory[]>(() => {
     if (!expenseList) return [];
     const map = new Map<string, GroupedByCategory>();
     for (const m of expenseList.movements) {
       const cat = m.category || 'Sin categoría';
-      if (!map.has(cat)) map.set(cat, { category: cat, total: 0, movements: [] });
+      if (!map.has(cat)) {
+        map.set(cat, { category: cat, incomes: 0, expenses: 0, balance: 0, movements: [] });
+      }
       const g = map.get(cat)!;
-      g.total += m.amount;
+      g.expenses += m.amount;
+      g.balance = g.incomes - g.expenses;
       g.movements.push(m);
     }
-    return Array.from(map.values()).sort((a, b) => b.total - a.total);
+    return Array.from(map.values()).sort((a, b) => b.expenses - a.expenses);
   }, [expenseList]);
 
   const { data: groupedIncomes, isLoading: loadingIncomes } = useMovements({
@@ -111,10 +118,10 @@ export const DashboardPage: React.FC = () => {
     date_to: activePeriod.to,
   });
 
+  // Sin `category_id` la respuesta trae un único nodo `all_categories`, así que
+  // esto aplana ese nodo; `flattenGroups` además reordena por fecha.
   const incomeMovements = useMemo(
-    () => groupedIncomes
-      ?.flatMap(g => g.movements)
-      .sort((a, b) => b.date.localeCompare(a.date)) ?? [],
+    () => flattenGroups(groupedIncomes?.groups),
     [groupedIncomes]
   );
 

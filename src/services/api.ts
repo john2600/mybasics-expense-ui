@@ -84,6 +84,82 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 export { request };
 
 /**
+ * Valores que acepta un filtro de listado. El array es lo que permite repetir
+ * un parámetro en la URL (`?category_id=3&category_id=2`).
+ */
+export type QueryValue = string | number | Array<string | number>;
+
+/** Filtros de `/movements` y `/movements/expenses`. */
+export type MovementQueryParams = Record<string, QueryValue | undefined>;
+
+/**
+ * Construye el query string repitiendo los parámetros con varios valores.
+ *
+ * `category_id` es **repetible**, no una lista separada por comas: el API
+ * rechaza `?category_id=3,2` con un 400. `URLSearchParams.append` da justo la
+ * forma correcta. Los valores vacíos se omiten, que es lo que mantiene viva una
+ * UI que siempre emite el parámetro aunque no haya nada seleccionado.
+ */
+export function buildQuery(params?: MovementQueryParams): string {
+  if (!params) return '';
+
+  const qs = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null) continue;
+
+    for (const item of Array.isArray(value) ? value : [value]) {
+      const str = String(item);
+      if (str !== '') qs.append(key, str);
+    }
+  }
+
+  const out = qs.toString();
+  return out ? `?${out}` : '';
+}
+
+/**
+ * Normaliza la respuesta de `GET /movements` a `GroupedMovements`.
+ *
+ * El endpoint devolvía un array plano de grupos, cada uno con un único `total`,
+ * y ahora devuelve `{ incomes, expenses, balance, groups }`. Aceptamos las dos
+ * formas porque la instancia local del API puede ir por detrás del código Go;
+ * con la forma vieja el `total` se interpreta como gasto, que es lo que era en
+ * la práctica, y las cifras se suman en cliente.
+ *
+ * **Se puede borrar en cuanto todos los entornos sirvan la forma nueva.** Las
+ * cifras autoritativas son las del servidor: no las recalculamos.
+ */
+export function normalizeGroupedMovements(
+  payload:
+    | import('../types').GroupedMovements
+    | Array<{ category: string; total?: number; movements?: import('../types').Movement[] }>
+    | null
+    | undefined,
+): import('../types').GroupedMovements {
+  const empty = { incomes: 0, expenses: 0, balance: 0, groups: [] };
+  if (!payload) return empty;
+
+  if (Array.isArray(payload)) {
+    const groups = payload.map(g => ({
+      category: g.category,
+      incomes: 0,
+      expenses: g.total ?? 0,
+      balance: -(g.total ?? 0),
+      movements: g.movements ?? [],
+    }));
+    const expenses = groups.reduce((sum, g) => sum + g.expenses, 0);
+    return { incomes: 0, expenses, balance: -expenses, groups };
+  }
+
+  return {
+    incomes: payload.incomes ?? 0,
+    expenses: payload.expenses ?? 0,
+    balance: payload.balance ?? 0,
+    groups: payload.groups ?? [],
+  };
+}
+
+/**
  * Normaliza la respuesta de `/movements/expenses` a `ExpenseList`.
  *
  * El endpoint devolvía un `Movement[]` plano y ahora devuelve
@@ -136,14 +212,16 @@ export const api = {
   deleteCategory: (id: number) => request<void>(`/categories/${id}`, { method: 'DELETE' }),
 
   // Movements
-  getMovements: (params?: Record<string, string>) => {
-    const qs = params ? '?' + new URLSearchParams(params).toString() : '';
-    return request<import('../types').GroupedByCategory[]>(`/movements${qs}`);
+  getMovements: async (params?: MovementQueryParams) => {
+    const data = await request<
+      | import('../types').GroupedMovements
+      | Array<{ category: string; total?: number; movements?: import('../types').Movement[] }>
+    >(`/movements${buildQuery(params)}`);
+    return normalizeGroupedMovements(data);
   },
-  getExpenses: async (params?: Record<string, string>) => {
-    const qs = params ? '?' + new URLSearchParams(params).toString() : '';
+  getExpenses: async (params?: MovementQueryParams) => {
     const data = await request<import('../types').ExpenseList | import('../types').Movement[]>(
-      `/movements/expenses${qs}`,
+      `/movements/expenses${buildQuery(params)}`,
     );
     return normalizeExpenseList(data);
   },

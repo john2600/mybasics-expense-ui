@@ -1,21 +1,25 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { MovementsGroup } from './MovementsGroup';
 import { MovementItem } from './MovementItem';
 import { MovementsTotals } from './MovementsTotals';
 import { AddMovementForm } from './AddMovementForm';
+import { CategoryMultiSelect } from './CategoryMultiSelect';
 import { Button } from '../common/Button';
 import { LoadingSpinner } from '../common/Loading';
 import { ErrorMessage } from '../common/ErrorMessage';
-import { useMovements, useExpenses, useDeleteMovement } from '../../hooks/useMovements';
+import { useMovements, useDeleteMovement } from '../../hooks/useMovements';
 import { useCategories } from '../../hooks/useCategories';
 import { useDashboardData } from '../../hooks/useDashboardData';
-import { summarizeMovements } from '../../utils/totals';
+import { flattenGroups, isAllCategoriesNode, missingCategoryNames } from '../../utils/groups';
+import type { MovementQueryParams } from '../../services/api';
 import type { Movement } from '../../types';
 
 export const MovementsList: React.FC = () => {
   const [showForm, setShowForm] = useState(false);
   const [editingMovement, setEditingMovement] = useState<Movement | null>(null);
   const [typeFilter, setTypeFilter] = useState<'all' | 'E' | 'I'>('all');
-  const [categoryFilter, setCategoryFilter] = useState<string>('');
+  // Vacío = todas las categorías, que es lo que el API entiende por "sin filtro".
+  const [categoryIds, setCategoryIds] = useState<string[]>([]);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
@@ -36,42 +40,43 @@ export const MovementsList: React.FC = () => {
     setDateTo(defaultPeriod.to);
   };
 
-  const params: Record<string, string> = {};
-  if (dateFrom) params.date_from = dateFrom;
-  if (dateTo) params.date_to = dateTo;
-  if (typeFilter !== 'all') params.type = typeFilter;
-  if (categoryFilter) params.category_id = categoryFilter;
-
-  const { data: grouped, isLoading, error, refetch } = useMovements(params);
-
-  const movements = useMemo(
-    () => grouped
-      ?.flatMap(g => g.movements)
-      .sort((a, b) => b.date.localeCompare(a.date)) ?? [],
-    [grouped]
-  );
-
-  // El total de gastos lo da el servidor sobre el mismo filtro. Sin `type`,
-  // porque el endpoint ya devuelve solo gastos.
-  const expenseParams = useMemo(() => {
-    const p: Record<string, string> = {};
+  // Sin `limit` a propósito: el API lo aplica antes de agrupar, así que pedir
+  // una página devolvería las cifras de esa página, no las del filtro.
+  const params = useMemo<MovementQueryParams>(() => {
+    const p: MovementQueryParams = {};
     if (dateFrom) p.date_from = dateFrom;
     if (dateTo) p.date_to = dateTo;
-    if (categoryFilter) p.category_id = categoryFilter;
+    if (typeFilter !== 'all') p.type = typeFilter;
+    if (categoryIds.length) p.category_id = categoryIds;
     return p;
-  }, [dateFrom, dateTo, categoryFilter]);
+  }, [dateFrom, dateTo, typeFilter, categoryIds]);
 
-  // Con el filtro en "Ingresos" el listado no muestra gastos: no se pide.
-  const { data: expenseList } = useExpenses(typeFilter === 'I' ? undefined : expenseParams);
+  const { data, isLoading, error, refetch } = useMovements(params);
 
-  const totals = useMemo(() => {
-    const local = summarizeMovements(movements);
-    // Preferimos el total del backend: es la fuente de verdad y no depende de
-    // lo que se haya paginado en cliente.
-    return typeFilter === 'I' || expenseList === undefined
-      ? local
-      : { ...local, expenses: expenseList.total, net: local.incomes - expenseList.total };
-  }, [movements, expenseList, typeFilter]);
+  const groups = data?.groups ?? [];
+  // Sin categorías seleccionadas el API responde un único nodo `all_categories`:
+  // se pinta como lista plana, sin cabecera de grupo.
+  const isFlat = groups.length === 1 && isAllCategoriesNode(groups[0]);
+  const flatMovements = useMemo(() => flattenGroups(groups), [groups]);
+
+  // Una categoría pedida sin movimientos en el rango no genera nodo. Sin avisar,
+  // el usuario no sabe si no hubo gastos o si el filtro se perdió.
+  const missing = useMemo(
+    () => missingCategoryNames(categoryIds, categories, groups),
+    [categoryIds, categories, groups],
+  );
+
+  // Las cifras son las del servidor: se acumulan desde los nodos y cubren
+  // ingresos y gastos por separado, así que ya no hay que sumarlas en cliente.
+  const totals = useMemo(
+    () => ({
+      expenses: data?.expenses ?? 0,
+      incomes: data?.incomes ?? 0,
+      net: data?.balance ?? 0,
+      count: flatMovements.length,
+    }),
+    [data, flatMovements.length],
+  );
 
   const deleteMovement = useDeleteMovement();
 
@@ -80,6 +85,8 @@ export const MovementsList: React.FC = () => {
       await deleteMovement.mutateAsync(id);
     }
   };
+
+  const hasMovements = flatMovements.length > 0;
 
   return (
     <div>
@@ -101,17 +108,12 @@ export const MovementsList: React.FC = () => {
           <option value="I">Ingresos</option>
         </select>
 
-        {/* Category */}
-        <select
-          value={categoryFilter}
-          onChange={e => setCategoryFilter(e.target.value)}
-          className="text-sm border border-gray-200 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-blue-400"
-        >
-          <option value="">Todas las categorías</option>
-          {categories?.map(c => (
-            <option key={c.id} value={String(c.id)}>{c.name}</option>
-          ))}
-        </select>
+        {/* Categories — una, varias o ninguna */}
+        <CategoryMultiSelect
+          categories={categories}
+          selected={categoryIds}
+          onChange={setCategoryIds}
+        />
 
         {/* Date range */}
         <div className="flex items-end gap-1.5">
@@ -149,25 +151,49 @@ export const MovementsList: React.FC = () => {
         <LoadingSpinner className="py-12" />
       ) : error ? (
         <ErrorMessage message="No se pudieron cargar los movimientos" onRetry={refetch} />
-      ) : !movements.length ? (
+      ) : !hasMovements ? (
         <div className="text-center py-12 text-gray-400">
           <div className="text-4xl mb-3">📭</div>
-          <p className="mb-3">No hay movimientos en este período</p>
+          <p className="mb-3">
+            {categoryIds.length
+              ? 'No hay movimientos de esas categorías en este período'
+              : 'No hay movimientos en este período'}
+          </p>
           <Button onClick={() => setShowForm(true)}>Agregar movimiento</Button>
         </div>
       ) : (
         <>
-        <MovementsTotals totals={totals} typeFilter={typeFilter} />
-        <div className="bg-white rounded-xl border border-gray-100 divide-y divide-gray-50">
-          {movements.map(m => (
-            <MovementItem
-              key={m.id}
-              movement={m}
-              onEdit={() => setEditingMovement(m)}
-              onDelete={handleDelete}
-            />
-          ))}
-        </div>
+          <MovementsTotals totals={totals} typeFilter={typeFilter} />
+
+          {missing.length > 0 && (
+            <p className="text-xs text-gray-400 mb-3">
+              Sin movimientos en este período: {missing.join(', ')}
+            </p>
+          )}
+
+          {isFlat ? (
+            <div className="bg-white rounded-xl border border-gray-100 divide-y divide-gray-50">
+              {flatMovements.map(m => (
+                <MovementItem
+                  key={m.id}
+                  movement={m}
+                  onEdit={() => setEditingMovement(m)}
+                  onDelete={handleDelete}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {groups.map(g => (
+                <MovementsGroup
+                  key={g.category}
+                  group={g}
+                  onEdit={setEditingMovement}
+                  onDelete={handleDelete}
+                />
+              ))}
+            </div>
+          )}
         </>
       )}
 

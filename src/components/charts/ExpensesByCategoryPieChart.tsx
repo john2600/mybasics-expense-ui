@@ -18,15 +18,15 @@ interface Props {
 }
 
 export const ExpensesByCategoryPieChart: React.FC<Props> = memo(({ data, loading }) => {
-  const total = data?.reduce((s, d) => s + d.total, 0) ?? 0;
+  const total = data?.reduce((s, d) => s + d.expenses, 0) ?? 0;
 
   const chartData = (data ?? [])
     .slice(0, 20)
     .map((d, i) => ({
       name: d.category,
-      value: d.total,
+      value: d.expenses,
       color: DEFAULT_COLORS[i % DEFAULT_COLORS.length],
-      pct: total > 0 ? ((d.total / total) * 100).toFixed(1) : '0',
+      pct: total > 0 ? ((d.expenses / total) * 100).toFixed(1) : '0',
     }));
 
   // Split legend into two columns
