@@ -25,10 +25,55 @@ export interface Movement {
   updated_at: string;
 }
 
-export interface GroupedByCategory {
+/**
+ * Las tres cifras con las que el API describe un conjunto de movimientos.
+ *
+ * Ingresos y gastos **nunca se suman entre sí**: mueven el dinero en sentidos
+ * opuestos, así que un único "total" no significaría nada. `balance` es siempre
+ * `incomes - expenses`, con el mismo signo que en `GET /balance`.
+ */
+export interface MovementFigures {
+  incomes: number;
+  expenses: number;
+  balance: number;
+}
+
+/**
+ * Nombre de categoría del nodo único que devuelve `GET /movements` cuando no se
+ * filtró por ninguna. No es una categoría real: es la etiqueta con la que el
+ * API empaqueta "todo junto" para que el cliente pinte igual el caso sin filtro
+ * y el caso de una categoría concreta.
+ */
+export const ALL_CATEGORIES = 'all_categories';
+
+/**
+ * Un nodo del listado agrupado: los movimientos de una categoría y sus
+ * subtotales.
+ *
+ * Una categoría no es de por sí ingreso o gasto — el `type` vive en el
+ * movimiento, no en la categoría — así que el nodo trae las tres cifras aunque
+ * en la práctica casi todas las categorías solo vean una.
+ */
+export interface GroupedByCategory extends MovementFigures {
   category: string;
-  total: number;
   movements: Movement[];
+}
+
+/**
+ * Respuesta de `GET /movements`: los nodos a pintar más las cifras sumadas
+ * sobre todos ellos.
+ *
+ * Los totales de arriba se acumulan **desde los nodos**, no se recalculan sobre
+ * los movimientos, así que no pueden desincronizarse. `groups` siempre es un
+ * array — `[]` cuando nada casa, nunca `null`.
+ *
+ * Ojo con `limit`: el API lo aplica **antes** de agrupar, así que recorta filas,
+ * no nodos. Una categoría pedida cuyas filas caen fuera del límite desaparece
+ * del todo, y las cifras describen solo lo que volvió. `MovementsList` no manda
+ * `limit` justamente por eso.
+ */
+export interface GroupedMovements extends MovementFigures {
+  groups: GroupedByCategory[];
 }
 
 /**
